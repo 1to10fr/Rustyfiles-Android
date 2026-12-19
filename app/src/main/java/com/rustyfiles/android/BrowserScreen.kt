@@ -126,7 +126,7 @@ fun BrowserScreen(vm: BrowserViewModel = viewModel()) {
     var diskUsageOf by remember { mutableStateOf<String?>(null) }
 
     BackHandler(enabled = pane.wantsBack) { pane.handleBack() }
-    BackHandler(enabled = filtering) { filtering = false; pane.setFilter("") }
+    BackHandler(enabled = filtering) { filtering = false; pane.updateFilter("") }
     BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
 
     diskUsageOf?.let { root ->
@@ -154,7 +154,7 @@ fun BrowserScreen(vm: BrowserViewModel = viewModel()) {
                 Column {
                     when {
                         selection.isNotEmpty() -> SelectionBar(vm, pane, onInfo = { path, item -> dialog = Dlg.Info(path, item) })
-                        filtering -> FilterBar(pane) { filtering = false; pane.setFilter("") }
+                        filtering -> FilterBar(pane) { filtering = false; pane.updateFilter("") }
                         else -> PathBar(
                             vm, pane,
                             onMenu = { scope.launch { drawer.open() } },
@@ -367,11 +367,11 @@ private fun FilterBar(pane: Pane, onClose: () -> Unit) {
         title = {
             TextField(
                 value = query,
-                onValueChange = { query = it; pane.setFilter(it) },
+                onValueChange = { query = it; pane.updateFilter(it) },
                 singleLine = true,
                 placeholder = { Text("Filter, or search subfolders ↵") },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { pane.setFilter(""); pane.search(query); onClose() }),
+                keyboardActions = KeyboardActions(onSearch = { pane.updateFilter(""); pane.search(query); onClose() }),
                 colors = TextFieldDefaults.colors(
                     focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
                     focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
@@ -380,7 +380,7 @@ private fun FilterBar(pane: Pane, onClose: () -> Unit) {
             )
         },
         actions = {
-            if (query.isNotEmpty()) IconButton(onClick = { query = ""; pane.setFilter("") }) { Icon(Icons.Filled.Close, "Clear") }
+            if (query.isNotEmpty()) IconButton(onClick = { query = ""; pane.updateFilter("") }) { Icon(Icons.Filled.Close, "Clear") }
         },
     )
 }

@@ -128,7 +128,7 @@ class Pane(private val scope: CoroutineScope, start: Loc) {
         }
     }
 
-    fun setFilter(text: String) {
+    fun updateFilter(text: String) {
         filter = text
         rearrange()
     }
