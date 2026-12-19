@@ -9,7 +9,7 @@ ROOT=$(pwd)
 
 cd rust/rf-android
 rm -rf "$ROOT/app/src/main/jniLibs" "$ROOT/app/src/main/generated"
-cargo ndk -p 26 -t arm64-v8a -t armeabi-v7a -t x86_64 -o "$ROOT/app/src/main/jniLibs" build --release --lib
+cargo ndk --platform 26 -t arm64-v8a -t armeabi-v7a -t x86_64 -o "$ROOT/app/src/main/jniLibs" build --release --lib
 
 # The bindings are read from the compiled library's own metadata (any ABI will do).
 cargo run --release --bin uniffi-bindgen -- generate \
