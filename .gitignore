@@ -1,0 +1,10 @@
+/upstream
+/rust/rf-android/target
+/app/build
+/build
+/.gradle
+/local.properties
+/app/src/main/jniLibs
+/app/src/main/generated
+*.iml
+.idea

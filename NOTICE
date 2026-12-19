@@ -1,0 +1,2 @@
+rust/rf-android is adapted from crates/rf-mac of https://github.com/gelenmedya/rustyfiles (MIT, (c) 2026 Özer Güzel).
+The workflow builds against a checkout of that repository, whose crates rf-core, rf-archive and rf-nearby are MIT as well.
