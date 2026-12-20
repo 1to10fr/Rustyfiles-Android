@@ -22,15 +22,21 @@ upstream/            (not in git) a checkout of gelenmedya/rustyfiles, made by C
 | Thumbnails for pictures and videos | done |
 | Tabs | done |
 | Dual pane (screens at least 720 dp wide), copy or move to the other pane | done |
-| Copy, cut, paste, delete, rename, new folder, new file (keep both on name clash) | done |
-| Archives as folders: ZIP, 7z, RAR, tar, ISO and more; password prompt; extract | done |
+| Copy, move and delete with the desktop engine: progress card with speed, time left and a speed graph, pause, cancel, one question for name clashes (keep both, replace, skip), Undo | done |
+| Rename, new folder, new file | done |
+| Archives as folders: ZIP, 7z, RAR, ISO, tar (gz, zst, xz, bz2), single gz/xz/zst/bz2, split `.001`, JAR, APK, CBZ/CBR/CB7/CBT, VSIX, NuGet | done |
+| Extract with progress, pause and cancel; password asked when needed; "Extract here" (several archives at once), to a folder named after the archive, one file or all of an open archive | done |
 | Compress to ZIP, 7z, tar.zst, tar.gz (with a password for ZIP and 7z) | done |
 | Search in a folder and everything below it (the original's name query syntax) | done |
-| Preview and properties (pictures, the start of text files, folder size) | done |
+| Full-screen viewer: swipe through the pictures and videos of a folder, pinch and double-tap to zoom, the next pictures are decoded ahead, animated GIF/WebP, SVG | done |
+| Video and music player (ExoPlayer: MP4, MKV, WebM, MOV, AVI, 3GP, MP3, FLAC, OGG, Opus, M4A, WAV…) | done |
+| PDF, text and code (encoding detected: UTF-8, UTF-16, legacy code pages), Word, Excel, PowerPoint, OpenDocument, RTF, HTML, SQLite | done |
+| Properties and folder size | done |
 | Disk usage with a treemap | done |
 | Pinned folders, storage and SD card list with free space | done |
 | Open with / Share through other apps | done |
 | Ferry (send to other devices over QUIC) | in the Rust bridge, **no UI yet** |
+| RAW photos, TIFF, legacy `.doc`/`.xls`/`.ppt`, e-books | open in another app ("Open with…") |
 | Tags, bulk rename UI, organize, undo | in the Rust bridge, **no UI yet** |
 | Windows-only extras (Dock, HyperGlass, shell replacement, DirectLook) | not ported |
 
@@ -60,15 +66,47 @@ A file manager needs the whole storage. On Android 11 and newer the app sends yo
 Settings, "All files access". This is why it is a sideloaded APK and not a Play Store app
 (Google restricts that permission). Nothing leaves the device.
 
+## Look and feel
+
+Same fonts as the desktop app (Inal Sans for the interface, Bricolage Grotesque for the name; both under
+the SIL Open Font License), its charcoal and ember colours in dark and light, rounded icons, and:
+
+- a **Home** screen: storage with a usage ring, categories (Images, Videos, Audio, Documents, Archives, Apps)
+  that search the whole storage, quick access to Downloads, Camera and your pinned folders, and your latest files;
+- tabs that join the content below them, a path pill you can tap segment by segment, a floating action
+  dock for the selection, progress cards that slide up, a bottom sheet for view and sort;
+- a fast scroller on the right edge for folders of thousands of files, pull to refresh, light haptics on
+  select, and small animations that turn themselves off in Light mode.
+
+## The viewer
+
+Tap a picture, video, song, PDF, text or document and it opens in the viewer (tap "Open with…" in
+its top bar for another app). In a folder of pictures and videos you swipe to the next one; the
+list's small thumbnail shows at once while the big one decodes, and the pictures next to the one you
+are on are decoded ahead. Only the page you are on holds a video player; its neighbours show the
+first frame, so swiping stays smooth. A long-press selects an item; with one item selected the eye
+icon previews it, like Space on the desktop. On slow phones (Light mode) pictures are decoded at most
+1400 px on their long side, one is prepared ahead, and video buffers are small.
+
+## For slow phones
+
+- A phone that reports itself as low-RAM starts in **Light mode** (switch it in the menu): no video
+  thumbnails, smaller pictures kept in memory, no speed graph, slower polling.
+- Worker threads of search, folder sizes and disk usage are capped (2 on low-RAM phones, 4 otherwise);
+  copies run at a lower priority so the list keeps scrolling; the copy buffer is 256 KB there.
+- No `fsync` after every file: on flash storage that makes a folder of small files crawl. A file is
+  written under a temporary name and renamed when complete, so a half-copied file never shows.
+- Lists are read one row at a time from Rust; other tabs are listed again only when you open them.
+- Release builds are shrunk (R8) and come as one APK per processor: take `arm64-v8a` for any phone
+  from the last years, `armeabi-v7a` for old 32-bit ones; `universal` works everywhere but is bigger.
+
 ## Known limits
 
 - No Recycle Bin: Android has none, deleting is permanent (the app asks first).
 - Folders and files on the SD card follow what Android lets the app see under "All files access".
   `Android/data` and `Android/obb` are blocked by Android itself on 11+.
 - The release APK is signed with the debug key so it installs. Use your own keystore to publish.
-- This project was written without being able to run the Android build in the authoring environment. The
-  Rust bridge compiles and its tests pass on Linux, but the Kotlin app has not been compiled
-  yet. The first CI run may need small fixes (see the log).
+- If a release build misbehaves, the debug APK in the same run is not shrunk: try it, and tell us.
 
 ## License
 

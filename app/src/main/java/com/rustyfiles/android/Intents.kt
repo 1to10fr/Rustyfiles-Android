@@ -9,8 +9,20 @@ import androidx.core.content.FileProvider
 import java.io.File
 
 object Intents {
-    fun mime(path: String): String =
-        MimeTypeMap.getSingleton().getMimeTypeFromExtension(File(path).extension.lowercase()) ?: "*/*"
+    // types Android's table does not know
+    private val extra = mapOf(
+        "7z" to "application/x-7z-compressed", "rar" to "application/vnd.rar", "md" to "text/markdown",
+        "markdown" to "text/markdown", "mkv" to "video/x-matroska", "opus" to "audio/ogg", "flac" to "audio/flac",
+        "heic" to "image/heic", "heif" to "image/heif", "avif" to "image/avif", "epub" to "application/epub+zip",
+        "cbz" to "application/vnd.comicbook+zip", "cbr" to "application/vnd.comicbook-rar", "iso" to "application/x-iso9660-image",
+        "zst" to "application/zstd", "tar" to "application/x-tar", "gz" to "application/gzip", "json" to "application/json",
+        "yaml" to "text/yaml", "yml" to "text/yaml", "toml" to "text/plain", "kt" to "text/plain", "rs" to "text/plain",
+    )
+
+    fun mime(path: String): String {
+        val ext = File(path).extension.lowercase()
+        return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: extra[ext] ?: "*/*"
+    }
 
     private fun uri(ctx: Context, path: String): Uri =
         FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", File(path))

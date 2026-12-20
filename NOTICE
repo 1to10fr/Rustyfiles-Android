@@ -1,2 +1,14 @@
 rust/rf-android is adapted from crates/rf-mac of https://github.com/gelenmedya/rustyfiles (MIT, (c) 2026 Özer Güzel).
 The workflow builds against a checkout of that repository, whose crates rf-core, rf-archive and rf-nearby are MIT as well.
+
+rust/rf-android/src/transfer.rs is ported from crates/rf-linux/src/ops.rs of rustyfiles (MIT) and uses
+rf_core::transfer (speed meter and history) from the same repository.
+The bolt in the app icon is the "zap" glyph of Lucide (https://lucide.dev, ISC licence), as in the rustyfiles logo.
+The colours of the interface follow the rustyfiles themes (MIT).
+
+rust/rf-android/src/preview.rs compiles crates/rf-win/src/docs (Word, Excel, PowerPoint, OpenDocument, RTF, HTML and SQLite
+readers, pure parsing) of rustyfiles (MIT) as it is, and uses rf_core::textload for the encoding detection.
+The viewer plays media with AndroidX Media3 (Apache 2.0) and loads pictures with Coil (Apache 2.0).
+
+The fonts in app/src/main/res/font are Inal Sans and Bricolage Grotesque as bundled by rustyfiles (SIL Open Font License 1.1;
+the licence texts are in app/src/main/assets/licenses).

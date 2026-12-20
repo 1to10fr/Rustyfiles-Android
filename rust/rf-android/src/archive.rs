@@ -22,7 +22,7 @@ pub enum ArchiveError {
 }
 
 impl ArchiveError {
-    fn from_anyhow(e: anyhow::Error) -> Self {
+    pub(crate) fn from_anyhow(e: anyhow::Error) -> Self {
         if e.downcast_ref::<rf_archive::PasswordError>().is_some() {
             ArchiveError::PasswordNeeded
         } else {
@@ -47,7 +47,7 @@ pub struct Archive {
     tree: BTreeMap<String, Vec<Entry>>,
 }
 
-fn norm(p: &str) -> String {
+pub(crate) fn norm(p: &str) -> String {
     p.replace('\\', "/").trim_matches('/').to_string()
 }
 

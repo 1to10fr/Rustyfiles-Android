@@ -16,6 +16,10 @@ object Prefs {
     var foldersFirst by mutableStateOf(true); private set
     var showHidden by mutableStateOf(false); private set
     var grid by mutableStateOf(false); private set
+    /** Light mode for slow phones: no video thumbnails, smaller pictures, no animations. */
+    var light by mutableStateOf(false); private set
+    /** What the phone said about itself (a low-RAM device), the first time. */
+    var detectedLow = false; private set
     var pinned by mutableStateOf<List<String>>(emptyList()); private set
 
     fun init(ctx: Context) {
@@ -25,6 +29,9 @@ object Prefs {
         foldersFirst = sp.getBoolean("foldersFirst", true)
         showHidden = sp.getBoolean("showHidden", false)
         grid = sp.getBoolean("grid", false)
+        val am = ctx.getSystemService(android.app.ActivityManager::class.java)
+        detectedLow = am.isLowRamDevice || am.memoryClass <= 128
+        light = sp.getBoolean("light", detectedLow)
         pinned = sp.getString("pinned", "")!!.split('\n').filter { it.isNotEmpty() }
     }
 
@@ -35,6 +42,7 @@ object Prefs {
             .putBoolean("foldersFirst", foldersFirst)
             .putBoolean("showHidden", showHidden)
             .putBoolean("grid", grid)
+            .putBoolean("light", light)
             .putString("pinned", pinned.joinToString("\n"))
             .apply()
     }
@@ -48,6 +56,7 @@ object Prefs {
     fun toggleFoldersFirst() { foldersFirst = !foldersFirst; save() }
     fun toggleHidden() { showHidden = !showHidden; save() }
     fun toggleGrid() { grid = !grid; save() }
+    fun toggleLight() { light = !light; save() }
 
     fun togglePin(path: String) {
         pinned = if (path in pinned) pinned - path else pinned + path

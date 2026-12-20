@@ -1,6 +1,5 @@
-//! File operations for the Android app: copy, move, delete, rename, new folder / file.
-//! The macOS app leaves these to Foundation; on Android (with "All files access") plain
-//! `std::fs` is the fastest way, so they live here and run off the UI thread.
+//! The small file operations of the Android app: rename, new folder / file, volume space.
+//! Copy, move and delete (with progress, pause, cancel and conflicts) are in `transfer.rs`.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -27,84 +26,6 @@ fn free_name(dir: &Path, name: &str) -> PathBuf {
         _ => (name, ""),
     };
     (2u32..).map(|n| dir.join(format!("{stem} ({n}){ext}"))).find(|p| fs::symlink_metadata(p).is_err()).unwrap()
-}
-
-fn copy_rec(from: &Path, to: &Path, bytes: &mut u64) -> Result<(), FsError> {
-    let meta = fs::symlink_metadata(from).map_err(|e| io(from, e))?;
-    if meta.is_dir() {
-        // copying a folder into itself would never end
-        if to.starts_with(from) {
-            return Err(FsError::Other { path: from.display().to_string(), detail: "cannot copy a folder into itself".into() });
-        }
-        fs::create_dir_all(to).map_err(|e| io(to, e))?;
-        for e in fs::read_dir(from).map_err(|e| io(from, e))?.flatten() {
-            copy_rec(&e.path(), &to.join(e.file_name()), bytes)?;
-        }
-    } else if meta.file_type().is_symlink() {
-        if let Ok(target) = fs::read_link(from) {
-            #[cfg(unix)]
-            std::os::unix::fs::symlink(target, to).map_err(|e| io(to, e))?;
-        }
-    } else {
-        *bytes += fs::copy(from, to).map_err(|e| io(to, e))?;
-    }
-    Ok(())
-}
-
-fn each_target(sources: &[String], dest_dir: &str) -> Result<Vec<(PathBuf, PathBuf)>, FsError> {
-    let dest = Path::new(dest_dir);
-    if !dest.is_dir() {
-        return Err(FsError::NotFound { path: dest_dir.to_string() });
-    }
-    Ok(sources
-        .iter()
-        .filter_map(|s| {
-            let from = PathBuf::from(s);
-            let name = from.file_name()?.to_string_lossy().into_owned();
-            Some((from, free_name(dest, &name)))
-        })
-        .collect())
-}
-
-/// Copies files and folders into `dest_dir`; a name already there is kept and the copy gets
-/// `name (2)`. Returns the bytes copied.
-#[uniffi::export]
-pub fn copy_items(sources: Vec<String>, dest_dir: String) -> Result<u64, FsError> {
-    let mut bytes = 0;
-    for (from, to) in each_target(&sources, &dest_dir)? {
-        copy_rec(&from, &to, &mut bytes)?;
-    }
-    Ok(bytes)
-}
-
-/// Moves files and folders into `dest_dir` (a rename on the same volume, copy then delete
-/// across volumes). Returns the number of items moved.
-#[uniffi::export]
-pub fn move_items(sources: Vec<String>, dest_dir: String) -> Result<u32, FsError> {
-    let mut n = 0;
-    for (from, to) in each_target(&sources, &dest_dir)? {
-        if fs::rename(&from, &to).is_err() {
-            let mut bytes = 0;
-            copy_rec(&from, &to, &mut bytes)?;
-            remove(&from)?;
-        }
-        n += 1;
-    }
-    Ok(n)
-}
-
-fn remove(p: &Path) -> Result<(), FsError> {
-    let m = fs::symlink_metadata(p).map_err(|e| io(p, e))?;
-    if m.is_dir() { fs::remove_dir_all(p) } else { fs::remove_file(p) }.map_err(|e| io(p, e))
-}
-
-/// Deletes for good (Android has no Recycle Bin). Returns the number of items deleted.
-#[uniffi::export]
-pub fn delete_items(paths: Vec<String>) -> Result<u32, FsError> {
-    for p in &paths {
-        remove(Path::new(p))?;
-    }
-    Ok(paths.len() as u32)
 }
 
 /// Renames `path` to `new_name` in the same folder; returns the new path.
@@ -168,24 +89,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn copy_move_delete_keep_both() {
+    fn rename_make_and_keep_both() {
         let d = std::env::temp_dir().join(format!("rfa-ops-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
-        fs::create_dir_all(d.join("a/sub")).unwrap();
-        fs::write(d.join("a/sub/f.txt"), b"hello").unwrap();
-        fs::create_dir_all(d.join("b")).unwrap();
-        let a = d.join("a").display().to_string();
-        let b = d.join("b").display().to_string();
-        assert_eq!(copy_items(vec![a.clone()], b.clone()).unwrap(), 5);
-        assert_eq!(copy_items(vec![a.clone()], b.clone()).unwrap(), 5);
-        assert!(d.join("b/a/sub/f.txt").exists() && d.join("b/a (2)/sub/f.txt").exists());
-        assert_eq!(move_items(vec![d.join("b/a (2)").display().to_string()], d.display().to_string()).unwrap(), 1);
-        assert!(d.join("a (2)/sub/f.txt").exists());
-        let r = rename_item(d.join("a (2)").display().to_string(), "z".into()).unwrap();
-        assert!(Path::new(&r).exists());
-        assert_eq!(delete_items(vec![r, a]).unwrap(), 2);
-        assert!(!d.join("z").exists());
-        assert!(copy_items(vec![b.clone()], d.join("b/x").display().to_string()).is_err());
+        fs::create_dir_all(&d).unwrap();
+        let dir = d.display().to_string();
+        let a = make_folder(dir.clone(), "a".into()).unwrap();
+        let b = make_folder(dir.clone(), "a".into()).unwrap();
+        assert!(a.ends_with("/a") && b.ends_with("/a (2)"));
+        let f = make_file(dir.clone(), "n.txt".into()).unwrap();
+        let g = make_file(dir.clone(), "n.txt".into()).unwrap();
+        assert!(f.ends_with("n.txt") && g.ends_with("n (2).txt"));
+        let r = rename_item(f, "z.txt".into()).unwrap();
+        assert!(Path::new(&r).exists() && path_exists(r.clone()));
+        assert!(rename_item(g, "z.txt".into()).is_err());
+        assert!(rename_item(r, "a/b".into()).is_err());
+        assert_eq!(parent_of(a), Some(dir));
         let _ = fs::remove_dir_all(&d);
     }
 }

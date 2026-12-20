@@ -24,6 +24,12 @@ mod rename;
 mod diskusage;
 mod namequery;
 mod ops;
+mod transfer;
+mod preview;
+/// `crate::tr::tr`, which the shared documents module (rf-win/src/docs) calls for its messages.
+pub(crate) mod tr {
+    pub use rf_core::tr::tr;
+}
 pub use archive::{Archive, ArchiveError, ArchiveFormat, can_make_rar, compress, is_archive, smart_extract_target};
 pub use ferry::{
     Ferry, FerryConfig, FerryError, FerryEstimate, FerryLink, FerryListener, FerryOffer, FerryPeer, FerryResult, FerrySpeed, FerryStatus,

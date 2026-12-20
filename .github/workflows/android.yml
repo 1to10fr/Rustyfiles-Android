@@ -73,8 +73,12 @@ jobs:
       - name: Collect
         run: |
           mkdir -p out
-          cp app/build/outputs/apk/debug/*.apk out/rustyfiles-android-debug.apk
-          cp app/build/outputs/apk/release/*.apk out/rustyfiles-android.apk
+          # release: one APK per processor + a universal one; debug: the universal one only
+          for f in app/build/outputs/apk/release/*.apk; do
+            b=$(basename "$f" .apk); cp "$f" "out/rustyfiles-android-${b#app-}.apk"
+          done
+          cp app/build/outputs/apk/debug/app-universal-debug.apk out/rustyfiles-android-debug.apk
+          ls -la out
 
       - uses: actions/upload-artifact@v4
         with:
@@ -85,4 +89,4 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: out/rustyfiles-android.apk
+          files: out/rustyfiles-android-*-release.apk

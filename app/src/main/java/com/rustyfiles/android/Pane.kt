@@ -22,13 +22,20 @@ import java.io.File
  * Where a pane is: a folder on the disk, or a folder inside an archive.
  * For an archive `dir` is the folder that holds it, `archive` its path, `inner` the folder inside.
  */
+const val HOME_DIR = "home://"
+
 data class Loc(val dir: String, val archive: String? = null, val inner: String = "") {
+    val isHome: Boolean get() = archive == null && dir == HOME_DIR
+
     val title: String
         get() = when {
+            isHome -> "Home"
             archive != null -> inner.substringAfterLast('/').ifEmpty { File(archive).name }
             else -> File(dir).name.ifEmpty { "/" }
         }
 }
+
+private const val MAX_HITS = 5000
 
 /** One listing (a tab has one pane, or two in dual-pane mode). Everything slow runs off the main thread. */
 class Pane(private val scope: CoroutineScope, start: Loc) {
@@ -43,8 +50,13 @@ class Pane(private val scope: CoroutineScope, start: Loc) {
     var selected by mutableStateOf<Set<String>>(emptySet()); private set
     var filter by mutableStateOf(""); private set
     var searchQuery by mutableStateOf<String?>(null); private set
+    /** What the title bar says while searching ("Images" for a category, else the text typed). */
+    var searchLabel by mutableStateOf<String?>(null); private set
     var searchBusy by mutableStateOf(false); private set
     var hasHistory by mutableStateOf(false); private set
+
+    /** Something changed while this pane was in a tab nobody looks at: list it again when it is shown. */
+    var stale = false
 
     private val back = ArrayDeque<Loc>()
     private val forward = ArrayDeque<Loc>()
@@ -53,6 +65,7 @@ class Pane(private val scope: CoroutineScope, start: Loc) {
     private var gen = 0
     private var searchJob: SearchJob? = null
     private var searchTask: Job? = null
+    private var searchOrigin: Loc? = null
 
     private class Opened(val folder: Folder, val archive: Archive?, val password: String?)
 
@@ -65,6 +78,10 @@ class Pane(private val scope: CoroutineScope, start: Loc) {
 
     private fun open(target: Loc, password: String?): Opened {
         val path = target.archive
+        if (target.isHome) {
+            // the Home screen lists nothing: it is drawn from the storage and the categories
+            return Opened(Folder.gathered("Home", emptyList(), Prefs.column, Prefs.ascending, Prefs.foldersFirst, Prefs.showHidden), null, null)
+        }
         if (path == null) {
             return Opened(Folder.open(target.dir, Prefs.column, Prefs.ascending, Prefs.foldersFirst, Prefs.showHidden), null, null)
         }
@@ -98,6 +115,8 @@ class Pane(private val scope: CoroutineScope, start: Loc) {
                 selected = emptySet()
                 filter = ""
                 searchQuery = null
+                searchLabel = null
+                searchOrigin = null
                 hasHistory = back.isNotEmpty()
             }.onFailure { e ->
                 if (e is ArchiveException.PasswordNeeded) passwordFor = target else error = Errors.describe(e)
@@ -118,7 +137,14 @@ class Pane(private val scope: CoroutineScope, start: Loc) {
         version++
     }
 
-    fun refresh() = go(loc, archivePass, record = false)
+    fun refresh() {
+        stale = false
+        go(loc, archivePass, record = false)
+    }
+
+    fun refreshIfStale() {
+        if (stale) refresh()
+    }
 
     fun rearrange() {
         val f = folder ?: return
@@ -135,11 +161,13 @@ class Pane(private val scope: CoroutineScope, start: Loc) {
 
     // ---- navigation
 
-    val canUp: Boolean get() = loc.archive != null || !Storage.isTop(loc.dir)
+    val canUp: Boolean get() = !loc.isHome
 
     fun up() {
         val l = loc
         when {
+            // the top of a storage goes up to Home
+            l.archive == null && Storage.isTop(l.dir) -> go(Loc(HOME_DIR))
             l.archive != null && l.inner.isEmpty() -> go(Loc(l.dir))
             l.archive != null -> go(l.copy(inner = l.inner.substringBeforeLast('/', "")))
             else -> parentOf(l.dir)?.let { go(Loc(it)) }
@@ -182,10 +210,11 @@ class Pane(private val scope: CoroutineScope, start: Loc) {
     /** The key a row is selected by: its full path (inside an archive: its path in the archive). */
     fun keyOf(row: Int, item: FileItem): String {
         val l = loc
-        return if (l.archive != null) {
-            if (l.inner.isEmpty()) item.name else "${l.inner}/${item.name}"
-        } else {
-            folder?.childPath(row.toUInt()) ?: File(l.dir, item.name).path
+        return when {
+            l.archive != null -> if (l.inner.isEmpty()) item.name else "${l.inner}/${item.name}"
+            // a plain folder: no call into Rust per row, only a string
+            searchQuery == null -> if (l.dir == "/") "/${item.name}" else "${l.dir}/${item.name}"
+            else -> folder?.childPath(row.toUInt()) ?: File(l.dir, item.name).path
         }
     }
 
@@ -200,24 +229,29 @@ class Pane(private val scope: CoroutineScope, start: Loc) {
 
     // ---- search in the folder and everything below it
 
-    fun search(query: String) {
+    /** `root`: where to look (Home and the categories look in the whole storage); `label`: what the bar says. */
+    fun search(query: String, root: String? = null, label: String? = null) {
         if (loc.archive != null || query.isBlank()) return
         stopSearch()
         gen++
+        if (searchOrigin == null) searchOrigin = loc
+        val where = root ?: if (loc.isHome) Storage.internalRoot() else loc.dir
+        if (loc.dir != where) loc = Loc(where)
         searchQuery = query
+        searchLabel = label
         searchBusy = true
         selected = emptySet()
-        val root = loc.dir
+        val searchRoot = where
         searchTask = scope.launch {
             val empty = withContext(Dispatchers.IO) {
                 Folder.gathered("Search", emptyList(), Prefs.column, Prefs.ascending, Prefs.foldersFirst, Prefs.showHidden)
             }
             swap(empty)
-            val job = withContext(Dispatchers.IO) { SearchJob.start(root, query, Prefs.showHidden) }
+            val job = withContext(Dispatchers.IO) { SearchJob.start(searchRoot, query, Prefs.showHidden) }
             searchJob = job
             val found = ArrayList<String>()
             while (true) {
-                delay(250)
+                delay(if (Prefs.light) 600 else 250)
                 val done = job.isDone()
                 val got = withContext(Dispatchers.IO) { job.take() }
                 if (got.isNotEmpty()) {
@@ -228,7 +262,9 @@ class Pane(private val scope: CoroutineScope, start: Loc) {
                     }
                     swap(f)
                 }
-                if (done) break
+                // a phone cannot show (or hold) more than this usefully: stop the walk
+                if (found.size >= MAX_HITS) job.cancel()
+                if (done || found.size >= MAX_HITS) break
             }
             searchBusy = false
         }
@@ -244,7 +280,10 @@ class Pane(private val scope: CoroutineScope, start: Loc) {
 
     fun closeSearch() {
         stopSearch()
+        val origin = searchOrigin ?: loc
+        searchOrigin = null
         searchQuery = null
-        refresh()
+        searchLabel = null
+        go(origin, record = false)
     }
 }

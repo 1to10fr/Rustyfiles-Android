@@ -9,22 +9,25 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import uniffi.rf_android.Archive
 import uniffi.rf_android.ArchiveFormat
+import uniffi.rf_android.ConflictInfo
 import uniffi.rf_android.FileItem
+import uniffi.rf_android.JobKind
+import uniffi.rf_android.JobState
+import uniffi.rf_android.JobStatus
+import uniffi.rf_android.MovedPair
+import uniffi.rf_android.TransferJob
 import uniffi.rf_android.archiveExtension
 import uniffi.rf_android.compressArchive
-import uniffi.rf_android.copyItems
-import uniffi.rf_android.deleteItems
 import uniffi.rf_android.isArchive
 import uniffi.rf_android.makeFile
 import uniffi.rf_android.makeFolder
-import uniffi.rf_android.moveItems
 import uniffi.rf_android.renameItem
-import uniffi.rf_android.smartExtractTarget
+import uniffi.rf_android.undoTransfer
 import java.io.File
 
 /** A tab: one pane, or two side by side. */
@@ -36,17 +39,35 @@ class Tab(val left: Pane, right: Pane? = null) {
 
 class Clip(val paths: List<String>, val move: Boolean)
 
+/** A running (or just finished) copy, move or delete, as the card on screen shows it. */
+/** What it takes to start an extraction again, with a password this time. */
+class ExtractAsk(val archive: String, val dest: String, val inner: List<String>, val smart: Boolean)
+
+class TransferUi(val job: TransferJob, val title: String, val retry: ExtractAsk? = null) {
+    var status by mutableStateOf(job.status())
+    var conflicts by mutableStateOf<List<ConflictInfo>>(emptyList())
+    var answered by mutableStateOf(false)
+    var finished by mutableStateOf(false)
+    var pairs: List<MovedPair> = emptyList()
+    val canUndo: Boolean get() = finished && pairs.isNotEmpty() && (status.kind == JobKind.COPY || status.kind == JobKind.MOVE)
+    /** The folder an extraction made (to open it). */
+    val extractedTo: String? get() = if (finished && status.kind == JobKind.EXTRACT && status.state == JobState.DONE) pairs.firstOrNull()?.to else null
+}
+
 class BrowserViewModel(app: Application) : AndroidViewModel(app) {
     val tabs = mutableStateListOf<Tab>()
-    var current by mutableIntStateOf(0)
+    var current by mutableIntStateOf(0); private set
     var clip by mutableStateOf<Clip?>(null); private set
     var busy by mutableStateOf<String?>(null); private set
+    val transfers = mutableStateListOf<TransferUi>()
+    var viewer by mutableStateOf<ViewerState?>(null); private set
+    var extractAsk by mutableStateOf<ExtractAsk?>(null); private set
 
     /** Short messages for the snackbar. */
     val messages = MutableSharedFlow<String>(extraBufferCapacity = 16)
 
     init {
-        newTab(Storage.internalRoot())
+        newTab(HOME_DIR)
     }
 
     val tab: Tab get() = tabs[current.coerceIn(0, tabs.lastIndex)]
@@ -59,10 +80,16 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         current = tabs.lastIndex
     }
 
+    fun selectTab(i: Int) {
+        current = i.coerceIn(0, tabs.lastIndex)
+        tab.left.refreshIfStale()
+        tab.right?.refreshIfStale()
+    }
+
     fun closeTab(i: Int) {
         if (tabs.size <= 1) return
         tabs.removeAt(i)
-        current = current.coerceIn(0, tabs.lastIndex)
+        selectTab(current)
     }
 
     fun toggleDual() {
@@ -79,10 +106,16 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
     /** Opens a folder in the active pane. */
     fun goTo(path: String) = pane.go(Loc(path))
 
+    /** Lists the folders the user is looking at again; the other tabs do it when they are shown. */
     fun refreshAll() {
-        for (t in tabs) {
-            t.left.refresh()
-            t.right?.refresh()
+        for ((i, t) in tabs.withIndex()) {
+            if (i == current) {
+                t.left.refresh()
+                t.right?.refresh()
+            } else {
+                t.left.stale = true
+                t.right?.stale = true
+            }
         }
     }
 
@@ -93,11 +126,69 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
     fun open(p: Pane, row: Int, item: FileItem) {
         val key = p.keyOf(row, item)
         val l = p.loc
+        val kind = kindOf(item)
         when {
             item.isDir -> if (l.archive != null) p.go(l.copy(inner = key)) else p.go(Loc(key))
             l.archive != null -> openFromArchive(p, key)
             isArchive(key) -> p.go(Loc(dir = l.dir, archive = key))
+            kind.viewable -> openViewer(p, key, kind)
             else -> Intents.view(getApplication<Application>(), key)?.let { say(it) }
+        }
+    }
+
+    /** Shows the selected item in the viewer (the "Space" of the desktop app). */
+    fun previewSelected(p: Pane) {
+        val key = p.selected.singleOrNull() ?: return
+        for (i in 0 until p.count) {
+            val fi = p.item(i) ?: continue
+            if (p.keyOf(i, fi) == key) {
+                val kind = kindOf(fi)
+                if (kind.viewable && p.loc.archive == null) openViewer(p, key, kind) else say("Nothing to preview")
+                return
+            }
+        }
+    }
+
+    fun closeViewer() { viewer = null }
+
+    /** Opens a file by its path (from Home's recent files): in the viewer, as a folder, or in another app. */
+    fun openPath(path: String) {
+        val f = File(path)
+        val kind = kindOfName(f.name)
+        when {
+            isArchive(path) -> pane.go(Loc(dir = f.parent ?: "/", archive = path))
+            kind.viewable -> viewer = ViewerState(listOf(ViewerItem(path, f.name, kind, f.length())), 0)
+            else -> Intents.view(getApplication<Application>(), path)?.let { say(it) }
+        }
+    }
+
+    /**
+     * Opens the viewer on `key`. A picture or a video brings the other pictures and videos of the
+     * folder along (swipe to go on); music brings the other music; the rest is shown alone.
+     */
+    private fun openViewer(p: Pane, key: String, kind: Kind) {
+        viewModelScope.launch {
+            val state = withContext(Dispatchers.Default) {
+                val media = kind == Kind.IMAGE || kind == Kind.VIDEO
+                val items = ArrayList<ViewerItem>()
+                var start = 0
+                for (i in 0 until p.count) {
+                    val fi = p.item(i) ?: continue
+                    if (fi.isDir) continue
+                    val k = kindOf(fi)
+                    val k2 = if (media) (k == Kind.IMAGE || k == Kind.VIDEO) else k == kind
+                    val path = p.keyOf(i, fi)
+                    if (path == key) {
+                        start = items.size
+                        items += ViewerItem(path, fi.name, k, fi.size.toLong())
+                    } else if (k2 && (media || kind == Kind.AUDIO)) {
+                        items += ViewerItem(path, fi.name, k, fi.size.toLong())
+                    }
+                }
+                if (items.isEmpty()) null else ViewerState(items, start)
+            }
+            if (state != null) viewer = state
+            else Intents.view(getApplication<Application>(), key)?.let { say(it) }
         }
     }
 
@@ -108,19 +199,59 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
             val dest = File(getApplication<Application>().cacheDir, "preview").apply { deleteRecursively(); mkdirs() }
             val r = withContext(Dispatchers.IO) { runCatching { a.extractForPreview(listOf(inner), dest.path) } }
             busy = null
-            r.onSuccess { Intents.view(getApplication<Application>(), File(dest, inner).path)?.let { say(it) } }
-                .onFailure { say(Errors.describe(it)) }
+            r.onSuccess {
+                val file = File(dest, inner)
+                val kind = kindOfName(file.name)
+                if (kind.viewable) viewer = ViewerState(listOf(ViewerItem(file.path, file.name, kind, file.length())), 0)
+                else Intents.view(getApplication<Application>(), file.path)?.let { say(it) }
+            }.onFailure { say(Errors.describe(it)) }
         }
     }
 
-    // ---- file operations (run off the main thread, then everything is listed again)
+    // ---- copy, move and delete: the transfer engine, with its card on screen
 
-    private fun work(label: String, block: () -> String?) {
+    private fun describe(paths: List<String>): String =
+        if (paths.size == 1) File(paths[0]).name else "${paths.size} items"
+
+    private fun track(job: TransferJob, title: String, retry: ExtractAsk? = null) {
+        val ui = TransferUi(job, title, retry)
+        transfers.add(ui)
         viewModelScope.launch {
-            busy = label
-            val r = withContext(Dispatchers.IO) { runCatching(block) }
-            busy = null
-            r.onSuccess { msg -> if (msg != null) say(msg) }.onFailure { say(Errors.describe(it)) }
+            while (true) {
+                val s = job.status()
+                ui.status = s
+                if (s.state == JobState.ASK_CONFLICTS && !ui.answered && ui.conflicts.isEmpty()) ui.conflicts = job.conflicts()
+                if (s.state == JobState.DONE || s.state == JobState.CANCELLED || s.state == JobState.FAILED) break
+                delay(if (Prefs.light) 300 else 150)
+            }
+            ui.pairs = job.results()
+            ui.finished = true
+            refreshAll()
+            // an encrypted archive: ask for the password, then start again
+            if (ui.status.passwordNeeded && retry != null) {
+                transfers.remove(ui)
+                extractAsk = retry
+                return@launch
+            }
+            // a clean finish goes away by itself; a failure stays until it is dismissed
+            if (ui.status.state != JobState.FAILED) {
+                delay(if (ui.canUndo || ui.extractedTo != null) 8000 else 2500)
+                transfers.remove(ui)
+            }
+        }
+    }
+
+    fun dismiss(ui: TransferUi) {
+        if (ui.finished) transfers.remove(ui) else ui.job.cancel()
+    }
+
+    fun undo(ui: TransferUi) {
+        val pairs = ui.pairs
+        val wasMove = ui.status.kind == JobKind.MOVE
+        transfers.remove(ui)
+        viewModelScope.launch {
+            val r = withContext(Dispatchers.IO) { runCatching { undoTransfer(pairs, wasMove) } }
+            r.onSuccess { say(if (wasMove) "Moved back" else "Copy removed") }.onFailure { say(Errors.describe(it)) }
             refreshAll()
         }
     }
@@ -135,22 +266,20 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         say(if (paths.size == 1) "Ready to move" else "${paths.size} items ready to move")
     }
 
+    fun clearClip() { clip = null }
+
     fun paste(into: Pane) {
         val c = clip ?: return
-        if (into.loc.archive != null) {
+        if (into.loc.archive != null || into.loc.isHome) {
             say("Open a normal folder to paste into")
             return
         }
         val dir = into.loc.dir
-        work(if (c.move) "Moving…" else "Copying…") {
-            if (c.move) {
-                val n = moveItems(c.paths, dir)
-                clip = null
-                "$n moved"
-            } else {
-                copyItems(c.paths, dir)
-                "Pasted"
-            }
+        if (c.move) {
+            track(TransferJob.relocate(c.paths, dir), "Moving ${describe(c.paths)}")
+            clip = null
+        } else {
+            track(TransferJob.copy(c.paths, dir), "Copying ${describe(c.paths)}")
         }
     }
 
@@ -165,13 +294,23 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         }
         val paths = from.selected.toList()
         val dir = other.loc.dir
-        work(if (move) "Moving…" else "Copying…") {
-            if (move) moveItems(paths, dir) else copyItems(paths, dir)
-            null
-        }
+        if (move) track(TransferJob.relocate(paths, dir), "Moving ${describe(paths)}")
+        else track(TransferJob.copy(paths, dir), "Copying ${describe(paths)}")
     }
 
-    fun delete(paths: List<String>) = work("Deleting…") { "${deleteItems(paths)} deleted" }
+    fun delete(paths: List<String>) = track(TransferJob.remove(paths), "Deleting ${describe(paths)}")
+
+    // ---- the small operations
+
+    private fun work(label: String, block: () -> String?) {
+        viewModelScope.launch {
+            busy = label
+            val r = withContext(Dispatchers.IO) { runCatching(block) }
+            busy = null
+            r.onSuccess { msg -> if (msg != null) say(msg) }.onFailure { say(Errors.describe(it)) }
+            refreshAll()
+        }
+    }
 
     fun rename(path: String, newName: String) = work("Renaming…") { renameItem(path, newName); null }
 
@@ -188,23 +327,37 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** "Extract here": into the archive's folder (a new folder when it has several top-level items). */
-    fun extractHere(archivePath: String, password: String?) {
-        val parent = File(archivePath).parent ?: return
-        work("Extracting…") {
-            val target = smartExtractTarget(archivePath, parent)
-            val n = Archive.open(archivePath, password).extractAll(target[0])
-            "$n files extracted"
+    // ---- archives: unpacking runs as a job with progress, pause and cancel
+
+    fun extract(archive: String, dest: String, inner: List<String> = emptyList(), smart: Boolean, password: String? = null) {
+        val name = File(archive).name
+        val ask = ExtractAsk(archive, dest, inner, smart)
+        track(TransferJob.extract(archive, dest, inner, password, smart), "Extracting $name", ask)
+    }
+
+    /** "Extract here" for every archive in `paths`: each into its own folder unless all of it is under one. */
+    fun extractHere(paths: List<String>) {
+        for (a in paths) extract(a, File(a).parent ?: continue, smart = true)
+    }
+
+    /** Into a folder named after the archive, always. */
+    fun extractToNamedFolder(paths: List<String>) {
+        for (a in paths) {
+            val parent = File(a).parent ?: continue
+            extract(a, File(parent, File(a).name.substringBefore('.')).path, smart = false)
         }
     }
 
-    /** Extracts what is selected inside the open archive into `dest`. */
-    fun extractSelected(p: Pane, dest: String) {
-        val a = p.currentArchive ?: return
-        val inner = p.selected.toList()
-        work("Extracting…") {
-            val n = a.extract(inner, dest)
-            "$n files extracted"
-        }
+    /** What is selected inside the open archive (or all of it), into the archive's folder. */
+    fun extractFromOpenArchive(p: Pane, all: Boolean) {
+        val archive = p.loc.archive ?: return
+        val inner = if (all) emptyList() else p.selected.toList()
+        extract(archive, p.loc.dir, inner, smart = all, password = p.archivePassword)
+    }
+
+    fun answerExtractPassword(password: String?) {
+        val a = extractAsk ?: return
+        extractAsk = null
+        if (password != null) extract(a.archive, a.dest, a.inner, a.smart, password)
     }
 }
