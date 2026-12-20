@@ -94,6 +94,7 @@ import coil.size.Size
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uniffi.rf_android.formatDate
 import uniffi.rf_android.formatSize
@@ -394,57 +395,90 @@ private fun MediaPage(item: ViewerItem, audio: Boolean, active: Boolean, onChrom
 
 // ---- PDF -------------------------------------------------------------------------------------
 
+/** One open PDF. Every use of the renderer, including closing it, goes through [lock], so a page that is
+ *  still being drawn natively is never pulled out from under it (that was the crash). */
+private class PdfDoc(val renderer: PdfRenderer, val fd: ParcelFileDescriptor) {
+    val lock = Mutex()
+    @Volatile var closed = false
+}
+
 @Composable
 private fun PdfPage(path: String, onTap: () -> Unit) {
     val dm = LocalContext.current.resources.displayMetrics
     val width = minOf(dm.widthPixels, if (Prefs.light) 900 else 1400)
-    val mutex = remember(path) { Mutex() }
-    val opened by produceState<Pair<PdfRenderer, ParcelFileDescriptor>?>(null, path) {
+    // a page is never taller than this many pixels, whatever its shape, so no bitmap gets out of hand
+    val maxHeight = if (Prefs.light) 3000 else 4500
+    val opened by produceState<Result<PdfDoc>?>(null, path) {
         value = withContext(Dispatchers.IO) {
             runCatching {
                 val fd = ParcelFileDescriptor.open(File(path), ParcelFileDescriptor.MODE_READ_ONLY)
-                PdfRenderer(fd) to fd
-            }.getOrNull()
+                try { PdfDoc(PdfRenderer(fd), fd) } catch (t: Throwable) { runCatching { fd.close() }; throw t }
+            }
         }
     }
-    DisposableEffect(opened) {
-        onDispose { opened?.let { (r, fd) -> runCatching { r.close() }; runCatching { fd.close() } } }
+    val doc = opened?.getOrNull()
+    DisposableEffect(doc) {
+        onDispose {
+            if (doc != null) {
+                kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+                    doc.lock.withLock {
+                        doc.closed = true
+                        runCatching { doc.renderer.close() }
+                        runCatching { doc.fd.close() }
+                    }
+                }
+            }
+        }
     }
-    val renderer = opened?.first
-    if (renderer == null) {
+    if (doc == null) {
+        val failed = opened?.exceptionOrNull()
         Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { onTap() } }, contentAlignment = Alignment.Center) {
-            Text("Opening…", color = Color(0xFFCFCDCA))
+            Text(
+                when {
+                    opened == null -> "Opening…"
+                    failed is SecurityException -> "This PDF is password protected.\nUse “Open with…” for an app that can unlock it."
+                    else -> "This PDF can’t be shown here.\nUse “Open with…” for another app."
+                },
+                Modifier.padding(24.dp), color = Color(0xFFCFCDCA), textAlign = TextAlign.Center,
+            )
         }
         return
     }
+    val pages = remember(doc) { List(doc.renderer.pageCount) { it } }
     LazyColumn(
         Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { onTap() } },
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item { Spacer(Modifier.statusBarsPadding().height(56.dp)) }
-        itemsIndexed(List(renderer.pageCount) { it }) { _, index ->
-            val bmp by produceState<Bitmap?>(null, index) {
+        itemsIndexed(pages, key = { _, i -> i }) { _, index ->
+            val bmp by produceState<Result<Bitmap>?>(null, index) {
                 value = withContext(Dispatchers.IO) {
-                    mutex.withLock {
+                    doc.lock.withLock {
+                        if (doc.closed) return@withLock Result.failure(IllegalStateException("closed"))
                         runCatching {
-                            renderer.openPage(index).use { page ->
-                                val h = (width.toFloat() * page.height / page.width).toInt().coerceAtLeast(1)
+                            doc.renderer.openPage(index).use { page ->
+                                val pw = page.width.coerceAtLeast(1)
+                                val ph = page.height.coerceAtLeast(1)
+                                var w = width
+                                var h = (w.toLong() * ph / pw).toInt().coerceAtLeast(1)
+                                if (h > maxHeight) { w = (w.toLong() * maxHeight / h).toInt().coerceAtLeast(1); h = maxHeight }
                                 // the renderer only draws into ARGB_8888
-                                val b = Bitmap.createBitmap(width, h, Bitmap.Config.ARGB_8888)
+                                val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
                                 b.eraseColor(AColor.WHITE)
                                 page.render(b, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                                 b
                             }
-                        }.getOrNull()
+                        }
                     }
                 }
             }
-            val b = bmp
+            val b = bmp?.getOrNull()
             if (b != null) {
                 Image(b.asImageBitmap(), null, Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth)
             } else {
                 Box(Modifier.fillMaxWidth().height(420.dp).background(Color.White.copy(alpha = 0.06f)), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = Rf.colors.accent)
+                    if (bmp == null) CircularProgressIndicator(color = Rf.colors.accent)
+                    else Text("Page ${index + 1} can’t be drawn", color = Color(0xFFCFCDCA))
                 }
             }
         }

@@ -68,6 +68,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SdStorage
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SelectAll
+import androidx.compose.material.icons.rounded.NearMe
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Unarchive
@@ -154,6 +155,7 @@ fun BrowserScreen(vm: BrowserViewModel = viewModel()) {
     BackHandler(enabled = pane.wantsBack) { pane.handleBack() }
     BackHandler(enabled = filtering) { filtering = false; pane.updateFilter("") }
     BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
+    LaunchedEffect(Nearby.screen) { if (Nearby.screen != null) drawer.snapTo(DrawerValue.Closed) }
 
     vm.viewer?.let { v ->
         ViewerScreen(v, vm) { vm.closeViewer() }
@@ -162,6 +164,11 @@ fun BrowserScreen(vm: BrowserViewModel = viewModel()) {
 
     diskUsageOf?.let { root ->
         DiskUsageScreen(root) { diskUsageOf = null }
+        return
+    }
+
+    Nearby.screen?.let { paths ->
+        NearbyScreen(paths) { Nearby.close() }
         return
     }
 
@@ -509,6 +516,7 @@ private fun DockBar(vm: BrowserViewModel, pane: Pane, onDelete: () -> Unit, onRe
                 DockButton(Icons.Rounded.ContentCut, "Cut") { vm.cut(sel); pane.clearSelection() }
                 DockButton(Icons.Rounded.Delete, "Delete", onDelete)
                 DockButton(Icons.Rounded.Share, "Share") { Intents.share(ctx, sel)?.let { vm.say(it) } }
+                DockButton(Icons.Rounded.NearMe, "Nearby") { Nearby.open(sel) }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     DockButton(Icons.Rounded.MoreVert, "More") { more = true }
                     DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
@@ -696,6 +704,14 @@ private fun DrawerContent(vm: BrowserViewModel, onGo: (String) -> Unit, onDisk: 
                 }
             }
             HorizontalDivider(Modifier.padding(vertical = 8.dp, horizontal = 20.dp), color = c.divider)
+            NavigationDrawerItem(
+                label = { Text("Nearby") },
+                icon = { Icon(Icons.Rounded.NearMe, null) },
+                selected = false,
+                onClick = { Nearby.open(emptyList()) },
+                colors = itemColors,
+                modifier = Modifier.padding(horizontal = 12.dp),
+            )
             NavigationDrawerItem(
                 label = { Text("Disk usage") },
                 icon = { Icon(Icons.Rounded.PieChart, null) },

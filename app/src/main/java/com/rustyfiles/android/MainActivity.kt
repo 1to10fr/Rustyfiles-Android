@@ -58,6 +58,7 @@ import uniffi.rf_android.setEnglish
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Nearby.init(this)
         enableEdgeToEdge()
         Prefs.init(applicationContext)
         // the shared Rust crates have Turkish source texts: ask for the English words
@@ -81,6 +82,16 @@ class MainActivity : ComponentActivity() {
         )
         setContent { RustyTheme { Root() } }
     }
+
+    override fun onStart() {
+        super.onStart()
+        Nearby.setForeground(true)
+    }
+
+    override fun onStop() {
+        Nearby.setForeground(false)
+        super.onStop()
+    }
 }
 
 @Composable
@@ -97,6 +108,7 @@ private fun Root() {
     }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         if (granted) BrowserScreen() else AccessScreen { granted = Storage.hasAccess(ctx) }
+        NearbyHost()
     }
 }
 
