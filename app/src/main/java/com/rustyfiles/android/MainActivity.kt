@@ -50,7 +50,7 @@ import coil.ImageLoader
 import coil.decode.GifDecoder
 import coil.decode.ImageDecoderDecoder
 import coil.decode.VideoFrameDecoder
-import coil.svg.SvgDecoder
+import coil.decode.SvgDecoder
 import coil.memory.MemoryCache
 import uniffi.rf_android.initRuntime
 import uniffi.rf_android.setEnglish
