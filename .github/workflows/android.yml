@@ -3,10 +3,13 @@ name: Android
 on:
   push:
     branches: [main]
-    tags: ["v*"]
+    tags: ["v*", "[0-9]*"]
   pull_request:
   workflow_dispatch:
     inputs:
+      release_tag:
+        description: "Optional: attach the APKs to this existing release tag, e.g. 1.0.0"
+        default: ""
       upstream_ref:
         description: "gelenmedya/rustyfiles branch, tag or commit to build against"
         default: "2916fe123fb08b455ebc0698363e7d6c8fc4a197"
@@ -88,8 +91,9 @@ jobs:
           path: out/*.apk
 
       - name: Attach to the release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/') || github.event.inputs.release_tag != ''
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ github.event.inputs.release_tag || github.ref_name }}
           body_path: CHANGELOG.md
           files: out/*.apk
