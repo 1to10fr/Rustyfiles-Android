@@ -81,7 +81,7 @@ object Nearby {
     private fun setScreen(open: Boolean) { screenOpen = open; sync() }
     fun setForeground(on: Boolean) { foreground = on; sync() }
 
-    fun setReceive(on: Boolean) {
+    fun enableReceive(on: Boolean) {
         receive = on
         sp.edit().putBoolean("nearby_receive", on).apply()
         sync()

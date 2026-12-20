@@ -130,7 +130,7 @@ fun NearbyScreen(paths: List<String>, onClose: () -> Unit) {
                                     Text("Receive while the app is open", color = c.text)
                                     Text("Off: you only receive while this screen is open.", style = MaterialTheme.typography.bodySmall, color = c.text2)
                                 }
-                                Switch(Nearby.receive, { Nearby.setReceive(it) })
+                                Switch(Nearby.receive, { Nearby.enableReceive(it) })
                             }
                             Nearby.discoveryProblem?.let {
                                 Text("Finding devices isn’t working on this network ($it). You can still send to an address.", style = MaterialTheme.typography.bodySmall, color = c.danger)
