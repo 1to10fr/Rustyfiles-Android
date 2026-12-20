@@ -9,11 +9,11 @@ on:
     inputs:
       upstream_ref:
         description: "gelenmedya/rustyfiles branch, tag or commit to build against"
-        default: "main"
+        default: "2916fe123fb08b455ebc0698363e7d6c8fc4a197"
 
 env:
   UPSTREAM_REPO: gelenmedya/rustyfiles
-  UPSTREAM_REF: ${{ github.event.inputs.upstream_ref || 'main' }}
+  UPSTREAM_REF: ${{ github.event.inputs.upstream_ref || '2916fe123fb08b455ebc0698363e7d6c8fc4a197' }}
   NDK_VERSION: 27.2.12479018
 
 jobs:

@@ -1,0 +1,1 @@
+Fast file manager with archives, transfers, disk usage and a built-in viewer

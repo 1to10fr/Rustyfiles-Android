@@ -1,0 +1,10 @@
+An unofficial Android port of rustyfiles, the fast file manager. The file engine is written in Rust; the interface is Kotlin and Jetpack Compose.
+
+Features:
+- Browse, copy, move, rename and delete files, with conflict prompts and undo for moves
+- Open and extract archives
+- Disk usage view
+- Built-in viewer for images, video and documents
+- No ads, no tracking, no Google services
+
+Needs "All files access" to manage your storage. Not affiliated with the original rustyfiles author.
