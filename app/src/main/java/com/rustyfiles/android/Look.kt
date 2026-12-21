@@ -49,15 +49,15 @@ object Look {
     private fun edit(block: SharedPreferences.Editor.() -> Unit) = sp.edit().apply(block).apply()
 
     fun setTheme(id: String) { themeId = id; edit { putString("look_theme", id) } }
-    fun setMode(m: Int) { mode = m; edit { putInt("look_mode", m) } }
-    fun setAccent(a: Int?) { accent = a; edit { if (a == null) remove("look_accent") else putInt("look_accent", a) } }
-    fun setBlack(b: Boolean) { black = b; edit { putBoolean("look_black", b) } }
-    fun setRowSize(v: Int) { rowSize = v; edit { putInt("look_row", v) } }
-    fun setGridSize(v: Int) { gridSize = v; edit { putInt("look_grid", v) } }
-    fun setStartIn(v: Int) { startIn = v; edit { putInt("look_start", v) } }
-    fun setViewerForMedia(b: Boolean) { viewerForMedia = b; edit { putBoolean("look_viewer", b) } }
-    fun setConfirmDelete(b: Boolean) { confirmDelete = b; edit { putBoolean("look_confirm", b) } }
-    fun setPickerStart(v: Int) { pickerStart = v; edit { putInt("look_picker", v) } }
+    @JvmName("applyMode") fun setMode(m: Int) { mode = m; edit { putInt("look_mode", m) } }
+    @JvmName("applyAccent") fun setAccent(a: Int?) { accent = a; edit { if (a == null) remove("look_accent") else putInt("look_accent", a) } }
+    @JvmName("applyBlack") fun setBlack(b: Boolean) { black = b; edit { putBoolean("look_black", b) } }
+    @JvmName("applyRowSize") fun setRowSize(v: Int) { rowSize = v; edit { putInt("look_row", v) } }
+    @JvmName("applyGridSize") fun setGridSize(v: Int) { gridSize = v; edit { putInt("look_grid", v) } }
+    @JvmName("applyStartIn") fun setStartIn(v: Int) { startIn = v; edit { putInt("look_start", v) } }
+    @JvmName("applyViewerForMedia") fun setViewerForMedia(b: Boolean) { viewerForMedia = b; edit { putBoolean("look_viewer", b) } }
+    @JvmName("applyConfirmDelete") fun setConfirmDelete(b: Boolean) { confirmDelete = b; edit { putBoolean("look_confirm", b) } }
+    @JvmName("applyPickerStart") fun setPickerStart(v: Int) { pickerStart = v; edit { putInt("look_picker", v) } }
 
     /** Where the tabs were when the app was left, so a phone that closed it in the background can reopen them. */
     fun saveTabs(dirs: List<String>, current: Int) = edit { putString("tabs", dirs.joinToString("\n")); putInt("tab_current", current) }
