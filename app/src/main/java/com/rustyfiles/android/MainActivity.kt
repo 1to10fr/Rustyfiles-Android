@@ -7,6 +7,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.viewModels
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -56,11 +57,14 @@ import uniffi.rf_android.initRuntime
 import uniffi.rf_android.setEnglish
 
 class MainActivity : ComponentActivity() {
+    private val vm: BrowserViewModel by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Nearby.init(this)
         enableEdgeToEdge()
         Prefs.init(applicationContext)
+        Look.init(applicationContext)
         // the shared Rust crates have Turkish source texts: ask for the English words
         setEnglish(true)
         // fewer worker threads and a smaller copy buffer on a phone that says it is low on memory
@@ -83,12 +87,19 @@ class MainActivity : ComponentActivity() {
         setContent { RustyTheme { Root() } }
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_RUNNING_LOW) Coil.imageLoader(this).memoryCache?.clear()
+    }
+
     override fun onStart() {
         super.onStart()
         Nearby.setForeground(true)
     }
 
     override fun onStop() {
+        // a phone short of memory may close the app in the background: remember where the tabs were
+        vm.saveState()
         Nearby.setForeground(false)
         super.onStop()
     }

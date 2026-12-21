@@ -120,7 +120,7 @@ fun PaneView(p: Pane, vm: BrowserViewModel, modifier: Modifier = Modifier, onFoc
                 if (Prefs.grid) {
                     LazyVerticalGrid(
                         state = gridState,
-                        columns = GridCells.Adaptive(104.dp),
+                        columns = GridCells.Adaptive(Look.gridMin),
                         contentPadding = PaddingValues(8.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
@@ -205,11 +205,11 @@ private fun FileRow(
         .background(bg)
         .border(1.dp, line, shape)
         .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-        .padding(horizontal = 10.dp, vertical = 8.dp)
+        .padding(horizontal = 10.dp, vertical = Look.rowPadV)
     if (item.hidden) row = row.alpha(0.55f)
     Row(row, verticalAlignment = Alignment.CenterVertically) {
         Crossfade(selected, animationSpec = tween(ms), label = "lead") { sel ->
-            if (sel) CheckTile(46.dp) else Thumb(item, key, inArchive, 46.dp)
+            if (sel) CheckTile(Look.rowIcon) else Thumb(item, key, inArchive, Look.rowIcon)
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
@@ -243,7 +243,7 @@ private fun GridCell(
         .combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(8.dp)
     if (item.hidden) cell = cell.alpha(0.55f)
     Column(cell, horizontalAlignment = Alignment.CenterHorizontally) {
-        if (selected) CheckTile(76.dp) else Thumb(item, key, inArchive, 76.dp)
+        if (selected) CheckTile(Look.gridThumb) else Thumb(item, key, inArchive, Look.gridThumb)
         Text(
             item.name, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
             color = c.text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp),

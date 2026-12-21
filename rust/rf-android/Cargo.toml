@@ -30,6 +30,8 @@ libc = "0.2"
 roxmltree = "0.20"
 zip = { version = "9.3", default-features = false, features = ["deflate-flate2-zlib-rs", "deflate64", "aes-crypto"] }
 encoding_rs = "0.8"
+# Word 97-2003 (.doc) files are compound files
+cfb = "0.10"
 thiserror = "2"
 anyhow = "1"
 uniffi = { version = "0.32", features = ["cli"] }

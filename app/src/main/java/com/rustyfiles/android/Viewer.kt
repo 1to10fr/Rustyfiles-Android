@@ -98,6 +98,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uniffi.rf_android.formatDate
 import uniffi.rf_android.formatSize
+import uniffi.rf_android.documentKind
 import uniffi.rf_android.readDocument
 import uniffi.rf_android.readTextPreview
 import java.io.File
@@ -516,52 +517,34 @@ private fun TextPage(path: String, onTap: () -> Unit) {
 
 @Composable
 private fun DocPage(path: String, onTap: () -> Unit) {
-    val result by produceState<Result<String>?>(null, path) {
+    // the text as Markdown (what the Rust side writes for Word, Excel, PowerPoint, OpenDocument, RTF, HTML)
+    // and what kind of document it is
+    val result by produceState<Result<Pair<String, String?>>?>(null, path) {
         value = withContext(Dispatchers.IO) {
             runCatching {
                 val d = readDocument(path)
-                if (d.isHtml) HtmlCompat.fromHtml(d.text, HtmlCompat.FROM_HTML_MODE_COMPACT).toString().trim() else d.text
+                val md = if (d.isHtml) {
+                    // a web page comes as plain text: keep its paragraphs and its line breaks
+                    DocParse.escape(HtmlCompat.fromHtml(d.text, HtmlCompat.FROM_HTML_MODE_COMPACT).toString().trim())
+                        .replace(Regex("(?<!\n)\n(?!\n)"), "  \n")
+                } else d.text
+                md to documentKind(path)
             }
         }
     }
     val r = result
-    Box(Modifier.fillMaxSize().background(Rf.colors.content).pointerInput(Unit) { detectTapGestures { onTap() } }) {
+    Box(Modifier.fillMaxSize().background(Rf.colors.content)) {
         when {
-            r == null -> CircularProgressIndicator(Modifier.align(Alignment.Center), color = Rf.colors.accent)
-            r.isFailure -> Text(
-                "The viewer cannot read this file.\nUse “Open with…” for an app that can.",
-                Modifier.align(Alignment.Center).padding(24.dp), color = Rf.colors.text2, textAlign = TextAlign.Center,
-            )
-            else -> {
-                val blocks = remember(r) { r.getOrNull()!!.split("\n\n").filter { it.isNotBlank() }.take(4000) }
-                LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 18.dp, end = 18.dp, top = 76.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    itemsIndexed(blocks) { _, b -> MarkdownBlock(b) }
-                }
+            r == null -> {
+                CircularProgressIndicator(Modifier.align(Alignment.Center), color = Rf.colors.accent)
+                Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { onTap() } })
             }
-        }
-    }
-}
-
-/** A small reader for the Markdown the document code writes: headings, tables, lists, paragraphs. */
-@Composable
-private fun MarkdownBlock(block: String) {
-    val c = Rf.colors
-    val t = block.trim('\n')
-    when {
-        t.startsWith("#") -> {
-            val level = t.takeWhile { it == '#' }.length
-            Text(
-                t.dropWhile { it == '#' }.trim().replace("**", ""),
-                color = c.text, fontWeight = FontWeight.SemiBold,
-                fontSize = when (level) { 1 -> 24.sp; 2 -> 20.sp; else -> 17.sp },
+            r.isFailure -> Text(
+                (r.exceptionOrNull()?.let { Errors.describe(it) } ?: "") + "\nUse “Open with…” for an app that can read this file.",
+                Modifier.align(Alignment.Center).padding(24.dp).pointerInput(Unit) { detectTapGestures { onTap() } },
+                color = Rf.colors.text2, textAlign = TextAlign.Center,
             )
+            else -> { val (md, label) = r.getOrNull()!!; DocumentView(md, label, onTap) }
         }
-        t.startsWith("|") -> Text(
-            t.lines().filterNot { l -> l.trim().all { it == '|' || it == '-' || it == ':' || it == ' ' } }
-                .joinToString("\n") { l -> l.trim().trim('|').split('|').joinToString("   ") { it.trim() } },
-            color = c.text, fontFamily = FontFamily.Monospace, fontSize = 12.sp, softWrap = false,
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-        )
-        else -> Text(t.replace("**", "").replace("__", "").replace("\\", ""), color = c.text, style = MaterialTheme.typography.bodyLarge)
     }
 }

@@ -11,6 +11,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -151,6 +152,7 @@ fun BrowserScreen(vm: BrowserViewModel = viewModel()) {
     var filtering by remember { mutableStateOf(false) }
     var options by remember { mutableStateOf(false) }
     var diskUsageOf by remember { mutableStateOf<String?>(null) }
+    var showSettings by remember { mutableStateOf(false) }
 
     BackHandler(enabled = pane.wantsBack) { pane.handleBack() }
     BackHandler(enabled = filtering) { filtering = false; pane.updateFilter("") }
@@ -172,6 +174,11 @@ fun BrowserScreen(vm: BrowserViewModel = viewModel()) {
         return
     }
 
+    if (showSettings) {
+        SettingsScreen(vm) { showSettings = false }
+        return
+    }
+
     val selection = pane.selected
     val inArchive = pane.loc.archive != null
 
@@ -183,6 +190,7 @@ fun BrowserScreen(vm: BrowserViewModel = viewModel()) {
                 vm,
                 onGo = { vm.goTo(it); scope.launch { drawer.close() } },
                 onDisk = { diskUsageOf = it; scope.launch { drawer.close() } },
+                onSettings = { showSettings = true; scope.launch { drawer.close() } },
             )
         },
     ) {
@@ -241,7 +249,7 @@ fun BrowserScreen(vm: BrowserViewModel = viewModel()) {
                     ) {
                         DockBar(
                             vm, pane,
-                            onDelete = { dialog = Dlg.Delete(selection.toList()) },
+                            onDelete = { if (Look.confirmDelete) dialog = Dlg.Delete(selection.toList()) else { vm.delete(selection.toList()); pane.clearSelection() } },
                             onRename = { dialog = Dlg.Rename(selection.first(), File(selection.first()).name) },
                             onCompress = { dialog = Dlg.Compress(selection.toList()) },
                         )
@@ -634,7 +642,7 @@ private fun TabStrip(vm: BrowserViewModel) {
 }
 
 @Composable
-private fun DrawerContent(vm: BrowserViewModel, onGo: (String) -> Unit, onDisk: (String) -> Unit) {
+private fun DrawerContent(vm: BrowserViewModel, onGo: (String) -> Unit, onDisk: (String) -> Unit, onSettings: () -> Unit) {
     val c = Rf.colors
     val places = remember { Storage.places() }
     val itemColors = NavigationDrawerItemDefaults.colors(
@@ -725,6 +733,14 @@ private fun DrawerContent(vm: BrowserViewModel, onGo: (String) -> Unit, onDisk: 
                 icon = { Icon(Icons.Rounded.Add, null) },
                 selected = false,
                 onClick = { vm.newTab(Storage.internalRoot()); onGo(Storage.internalRoot()) },
+                colors = itemColors,
+                modifier = Modifier.padding(horizontal = 12.dp),
+            )
+            NavigationDrawerItem(
+                label = { Text("Settings") },
+                icon = { Icon(Icons.Rounded.Settings, null) },
+                selected = false,
+                onClick = onSettings,
                 colors = itemColors,
                 modifier = Modifier.padding(horizontal = 12.dp),
             )

@@ -67,8 +67,26 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
     val messages = MutableSharedFlow<String>(extraBufferCapacity = 16)
 
     init {
-        newTab(HOME_DIR)
+        when (Look.startIn) {
+            0 -> newTab(HOME_DIR)
+            1 -> newTab(Storage.internalRoot())
+            else -> restoreTabs()
+        }
     }
+
+    /** The tabs as they were when the app was last left (a folder that is gone becomes Home). */
+    private fun restoreTabs() {
+        val saved = Look.savedTabs().map { if (it == HOME_DIR || File(it).isDirectory) it else HOME_DIR }
+        if (saved.isEmpty()) {
+            newTab(HOME_DIR)
+            return
+        }
+        for (d in saved) tabs.add(Tab(Pane(viewModelScope, Loc(d))))
+        current = Look.savedCurrent().coerceIn(0, tabs.lastIndex)
+    }
+
+    /** Called when the app goes to the background. */
+    fun saveState() = Look.saveTabs(tabs.map { it.left.loc.dir }, current)
 
     val tab: Tab get() = tabs[current.coerceIn(0, tabs.lastIndex)]
     val pane: Pane get() = tab.active
@@ -131,7 +149,7 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
             item.isDir -> if (l.archive != null) p.go(l.copy(inner = key)) else p.go(Loc(key))
             l.archive != null -> openFromArchive(p, key)
             isArchive(key) -> p.go(Loc(dir = l.dir, archive = key))
-            kind.viewable -> openViewer(p, key, kind)
+            canView(kind, item.name) && (Look.viewerForMedia || !(kind == Kind.IMAGE || kind == Kind.VIDEO || kind == Kind.AUDIO)) -> openViewer(p, key, kind)
             else -> Intents.view(getApplication<Application>(), key)?.let { say(it) }
         }
     }
@@ -143,7 +161,7 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
             val fi = p.item(i) ?: continue
             if (p.keyOf(i, fi) == key) {
                 val kind = kindOf(fi)
-                if (kind.viewable && p.loc.archive == null) openViewer(p, key, kind) else say("Nothing to preview")
+                if (canView(kind, fi.name) && p.loc.archive == null) openViewer(p, key, kind) else say("Nothing to preview here: use Open with")
                 return
             }
         }
@@ -157,7 +175,7 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         val kind = kindOfName(f.name)
         when {
             isArchive(path) -> pane.go(Loc(dir = f.parent ?: "/", archive = path))
-            kind.viewable -> viewer = ViewerState(listOf(ViewerItem(path, f.name, kind, f.length())), 0)
+            canView(kind, f.name) -> viewer = ViewerState(listOf(ViewerItem(path, f.name, kind, f.length())), 0)
             else -> Intents.view(getApplication<Application>(), path)?.let { say(it) }
         }
     }
@@ -202,7 +220,7 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
             r.onSuccess {
                 val file = File(dest, inner)
                 val kind = kindOfName(file.name)
-                if (kind.viewable) viewer = ViewerState(listOf(ViewerItem(file.path, file.name, kind, file.length())), 0)
+                if (canView(kind, file.name)) viewer = ViewerState(listOf(ViewerItem(file.path, file.name, kind, file.length())), 0)
                 else Intents.view(getApplication<Application>(), file.path)?.let { say(it) }
             }.onFailure { say(Errors.describe(it)) }
         }

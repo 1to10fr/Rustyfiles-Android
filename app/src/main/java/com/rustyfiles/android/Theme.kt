@@ -5,13 +5,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
+import android.app.Activity
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -118,11 +123,11 @@ fun kindColor(kind: Kind, c: RfColors): Color = when (kind) {
 
 @Composable
 fun RustyTheme(content: @Composable () -> Unit) {
-    val c = if (isSystemInDarkTheme()) DarkRf else LightRf
+    val c = Look.colors(isSystemInDarkTheme())
     val scheme = if (c.dark) {
         darkColorScheme(
             primary = c.accent, onPrimary = c.accentText,
-            primaryContainer = Color(0xFF4A2A16), onPrimaryContainer = Color(0xFFFFD9C2),
+            primaryContainer = c.accent.copy(alpha = 0.30f).compositeOver(c.card), onPrimaryContainer = c.text,
             secondary = c.accent, onSecondary = c.accentText,
             background = c.content, onBackground = c.text,
             surface = c.card, onSurface = c.text,
@@ -135,7 +140,7 @@ fun RustyTheme(content: @Composable () -> Unit) {
     } else {
         lightColorScheme(
             primary = c.accent, onPrimary = c.accentText,
-            primaryContainer = Color(0xFFFFDBC8), onPrimaryContainer = Color(0xFF3A1300),
+            primaryContainer = c.accent.copy(alpha = 0.18f).compositeOver(c.card), onPrimaryContainer = c.text,
             secondary = c.accent, onSecondary = c.accentText,
             background = c.content, onBackground = c.text,
             surface = c.card, onSurface = c.text,
@@ -153,6 +158,15 @@ fun RustyTheme(content: @Composable () -> Unit) {
         large = RoundedCornerShape(18.dp),
         extraLarge = RoundedCornerShape(24.dp),
     )
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            val window = (view.context as? Activity)?.window ?: return@SideEffect
+            val ctl = WindowCompat.getInsetsController(window, view)
+            ctl.isAppearanceLightStatusBars = !c.dark
+            ctl.isAppearanceLightNavigationBars = !c.dark
+        }
+    }
     CompositionLocalProvider(LocalRf provides c) {
         MaterialTheme(colorScheme = scheme, shapes = shapes, typography = RfTypography, content = content)
     }

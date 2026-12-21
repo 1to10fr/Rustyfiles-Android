@@ -29,7 +29,7 @@ private val codes = setOf(
     "cpp", "cc", "hpp", "cs", "go", "toml", "yaml", "yml", "sh", "bat", "ps1", "gradle", "sql", "php", "rb", "swift", "lua",
     "dart", "vue", "svelte", "gitignore", "dockerfile", "makefile", "cmake", "tex",
 )
-private val documents = setOf("doc", "docx", "docm", "dotx", "odt", "ott", "rtf", "epub")
+private val documents = setOf("doc", "dot", "docx", "docm", "dotx", "odt", "ott", "rtf", "epub")
 private val sheets = setOf("xls", "xlsx", "xlsm", "xltx", "ods")
 private val slides = setOf("ppt", "pptx", "pptm", "ppsx", "potx", "odp")
 private val databases = setOf("db", "sqlite", "sqlite3", "db3")
@@ -60,6 +60,12 @@ private fun kindOfExt(e: String): Kind {
         else -> Kind.OTHER
     }
 }
+
+/** Old Office and e-book formats the viewer cannot read: they open in another app instead of showing an error. */
+private val notReadable = setOf("xls", "xlt", "ppt", "pps", "epub")
+
+fun canView(kind: Kind, name: String): Boolean =
+    kind.viewable && name.substringAfterLast('.', "").lowercase() !in notReadable
 
 /** What the built-in viewer can show. */
 val Kind.viewable: Boolean

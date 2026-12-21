@@ -30,13 +30,14 @@ upstream/            (not in git) a checkout of gelenmedya/rustyfiles, made by C
 | Search in a folder and everything below it (the original's name query syntax) | done |
 | Full-screen viewer: swipe through the pictures and videos of a folder, pinch and double-tap to zoom, the next pictures are decoded ahead, animated GIF/WebP, SVG | done |
 | Video and music player (ExoPlayer: MP4, MKV, WebM, MOV, AVI, 3GP, MP3, FLAC, OGG, Opus, M4A, WAV…) | done |
-| PDF, text and code (encoding detected: UTF-8, UTF-16, legacy code pages), Word, Excel, PowerPoint, OpenDocument, RTF, HTML, SQLite | done |
+| PDF, text and code (encoding detected: UTF-8, UTF-16, legacy code pages) | done |
+| Documents shown as documents (bold, italics, headings, lists, tables): Word (`.docx`, and `.doc` as text and tables), Excel (`.xlsx`), PowerPoint (`.pptx`), OpenDocument, RTF, HTML, SQLite | done |
 | Properties and folder size | done |
 | Disk usage with a treemap | done |
 | Pinned folders, storage and SD card list with free space | done |
 | Open with / Share through other apps | done |
 | Ferry (send to other devices over QUIC) | in the Rust bridge, **no UI yet** |
-| RAW photos, TIFF, legacy `.doc`/`.xls`/`.ppt`, e-books | open in another app ("Open with…") |
+| RAW photos, TIFF, `.xls`, `.ppt`, e-books | open in another app ("Open with…") |
 | Tags, bulk rename UI, organize, undo | in the Rust bridge, **no UI yet** |
 | Windows-only extras (Dock, HyperGlass, shell replacement, DirectLook) | not ported |
 
@@ -65,6 +66,20 @@ gradle assembleDebug          # or open the folder in Android Studio
 A file manager needs the whole storage. On Android 11 and newer the app sends you to
 Settings, "All files access". This is why it is a sideloaded APK and not a Play Store app
 (Google restricts that permission). Nothing leaves the device.
+
+## File picker for other apps
+
+When another app asks for a file (to upload or attach), choose **rustyfiles** in the list Android shows.
+It opens a small, quick screen of its own: plain Android views in a separate process, with no player and no
+Rust library to load, so it starts fast and a phone short of memory has no need to close the app that asked.
+It opens on what was asked for, shows the newest files first, and lets you pick several when the app allows.
+Settings has a button to try it.
+
+## Settings
+
+Themes (the desktop app's 15 and the Ember default), phone/dark/light mode, pure black, accent colour,
+five list and grid sizes, where the app opens (Home, internal storage or where you left off), whether
+pictures, videos and music open in the built-in viewer, asking before deleting, and the picker's first page.
 
 ## Look and feel
 

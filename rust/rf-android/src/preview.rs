@@ -12,6 +12,10 @@ use crate::FsError;
 #[allow(dead_code)]
 mod docs;
 
+/// Word 97–2003 (`.doc`): text and tables, from the compound file.
+#[path = "preview_legacy.rs"]
+mod legacy;
+
 fn io(path: &str, e: std::io::Error) -> FsError {
     match e.kind() {
         std::io::ErrorKind::NotFound => FsError::NotFound { path: path.into() },
@@ -52,6 +56,9 @@ pub fn document_kind(path: String) -> Option<String> {
     let mut head = [0u8; 32];
     let n = std::fs::File::open(p).ok()?.read(&mut head).ok()?;
     use docs::Kind;
+    if legacy::is_word97(&ext, &head[..n]) {
+        return Some("Word 97–2003 document".to_string());
+    }
     Some(
         match docs::kind_of(&ext, &head[..n])? {
             Kind::Docx => "Word document",
@@ -83,6 +90,12 @@ pub fn read_document(path: String) -> Result<DocPreview, FsError> {
     let ext = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     let mut head = [0u8; 32];
     let n = std::fs::File::open(p).map_err(|e| io(&path, e))?.read(&mut head).map_err(|e| io(&path, e))?;
+    if legacy::is_word97(&ext, &head[..n]) {
+        return match legacy::read(p) {
+            Ok(text) => Ok(DocPreview { text, is_html: false }),
+            Err(e) => Err(FsError::Other { path, detail: format!("{e:#}") }),
+        };
+    }
     let Some(kind) = docs::kind_of(&ext, &head[..n]) else {
         return Err(FsError::Other { path, detail: "not a document the viewer can read".into() });
     };

@@ -1,0 +1,7 @@
+<resources>
+    <color name="picker_bg">#FFF8F7F5</color>
+    <style name="Theme.Rustyfiles.Picker" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/picker_bg</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>
