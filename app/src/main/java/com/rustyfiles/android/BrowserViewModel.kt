@@ -3,6 +3,7 @@ package com.rustyfiles.android
 import android.app.Application
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -28,6 +29,7 @@ import uniffi.rf_android.makeFile
 import uniffi.rf_android.makeFolder
 import uniffi.rf_android.renameItem
 import uniffi.rf_android.undoTransfer
+import android.content.Intent
 import java.io.File
 
 /** A tab: one pane, or two side by side. */
@@ -63,6 +65,13 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
     var viewer by mutableStateOf<ViewerState?>(null); private set
     var extractAsk by mutableStateOf<ExtractAsk?>(null); private set
 
+    // ---- self-update
+    var updateAvailable by mutableStateOf<UpdateChecker.Release?>(null); private set
+    var updateDownloading by mutableStateOf(false); private set
+    var updateProgress by mutableFloatStateOf(0f); private set
+    var updateReady by mutableStateOf<File?>(null); private set
+    var updateError by mutableStateOf<String?>(null); private set
+
     /** Short messages for the snackbar. */
     val messages = MutableSharedFlow<String>(extraBufferCapacity = 16)
 
@@ -72,6 +81,56 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
             1 -> newTab(Storage.internalRoot())
             else -> restoreTabs()
         }
+        if (Look.autoUpdateCheck && Look.dueForUpdateCheck()) checkForUpdates(manual = false)
+    }
+
+    private fun installedVersionName(): String =
+        runCatching { getApplication<Application>().packageManager.getPackageInfo(getApplication<Application>().packageName, 0).versionName }.getOrNull() ?: "0"
+
+    /** `manual`: the person tapped "Check for updates" in Settings, so always say something back, even "up to date". */
+    fun checkForUpdates(manual: Boolean) {
+        viewModelScope.launch {
+            Look.markUpdateChecked()
+            val current = installedVersionName()
+            val r = withContext(Dispatchers.IO) { runCatching { UpdateChecker.fetchIfNewer(current) } }
+            r.onSuccess { rel ->
+                when {
+                    rel == null -> if (manual) say("You already have the latest version ($current)")
+                    rel.version == Look.skippedVersion && !manual -> {}
+                    else -> updateAvailable = rel
+                }
+            }.onFailure { if (manual) say("Could not check for updates: ${Errors.describe(it)}") }
+        }
+    }
+
+    fun downloadUpdate() {
+        val rel = updateAvailable ?: return
+        updateError = null
+        updateDownloading = true
+        updateProgress = 0f
+        viewModelScope.launch {
+            val r = withContext(Dispatchers.IO) { runCatching { UpdateChecker.download(getApplication(), rel) { p -> updateProgress = p } } }
+            updateDownloading = false
+            r.onSuccess { updateReady = it }.onFailure { updateError = Errors.describe(it) }
+        }
+    }
+
+    fun installDownloadedUpdate() {
+        val f = updateReady ?: return
+        val ctx = getApplication<Application>()
+        if (!UpdateChecker.canRequestInstall(ctx)) {
+            ctx.startActivity(UpdateChecker.requestInstallPermissionIntent(ctx).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            say("Allow rustyfiles to install apps, then try again")
+            return
+        }
+        UpdateChecker.install(ctx, f)
+    }
+
+    fun dismissUpdate() { updateAvailable = null; updateReady = null; updateError = null }
+
+    fun skipThisUpdate() {
+        updateAvailable?.let { Look.setSkippedVersion(it.version) }
+        dismissUpdate()
     }
 
     /** The tabs as they were when the app was last left (a folder that is gone becomes Home). */

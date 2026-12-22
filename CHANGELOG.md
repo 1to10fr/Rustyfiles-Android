@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.2.0 — self-update and a stable release key
+
+### Added
+
+- **The app can update itself.** It checks this repo's releases once a day, and from Settings → Updates
+  you can check right away. When a newer version is out, it downloads the right APK for the phone and
+  hands it to Android's own installer — one tap to finish, since no sideloaded app can install an update
+  with zero taps unless it is the phone's own app store. "Skip this version" silences that one release.
+- A **release signing key**: `scripts/make-release-key.sh` creates it once; GitHub Actions secrets
+  (`RELEASE_KEYSTORE_B64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`) sign
+  every release build with it from then on. **This matters beyond self-update:** every build before this
+  change was signed with a new throwaway key each time, so installing any update over an older install —
+  by hand or through this feature — would have been refused by Android ("App not installed") and needed
+  an uninstall first. Without these secrets set, the project still builds (falls back to the debug key),
+  but such a build can only ever detect an update, never install one over itself; Settings says so.
+
 ## 1.1.0 — file picker, settings, better documents
 
 ### Added

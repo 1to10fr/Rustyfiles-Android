@@ -31,6 +31,11 @@ object Look {
     var confirmDelete by mutableStateOf(true); private set
     /** the file picker's first page: 0 by what the app asked for, 1 recent, 2 folders */
     var pickerStart by mutableIntStateOf(0); private set
+    /** look for a newer release on GitHub each time the app opens (at most once a day) */
+    var autoUpdateCheck by mutableStateOf(true); private set
+    /** a version the person chose "Skip this version" for; no further nagging until a newer one appears */
+    var skippedVersion by mutableStateOf<String?>(null); private set
+    private var lastUpdateCheckMs = 0L
 
     fun init(ctx: Context) {
         sp = LookStore.prefs(ctx)
@@ -44,6 +49,9 @@ object Look {
         viewerForMedia = sp.getBoolean("look_viewer", true)
         confirmDelete = sp.getBoolean("look_confirm", true)
         pickerStart = sp.getInt("look_picker", 0).coerceIn(0, 2)
+        autoUpdateCheck = sp.getBoolean("update_auto", true)
+        skippedVersion = sp.getString("update_skip", null)
+        lastUpdateCheckMs = sp.getLong("update_last_check", 0L)
     }
 
     private fun edit(block: SharedPreferences.Editor.() -> Unit) = sp.edit().apply(block).apply()

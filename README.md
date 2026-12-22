@@ -75,6 +75,10 @@ Rust library to load, so it starts fast and a phone short of memory has no need 
 It opens on what was asked for, shows the newest files first, and lets you pick several when the app allows.
 Settings has a button to try it.
 
+## Self-update
+
+The app can check its own GitHub releases once a day (or on demand, in Settings) and offer to download and install a newer one. Android still requires one tap in its own installer — no sideloaded app can update with zero taps — and, the first time ever, a one-time "allow installing apps" permission. **Before this works at all, run `scripts/make-release-key.sh` once** and add the four secrets it prints to the repo's GitHub Actions settings; otherwise every build is signed with a throwaway key and Android refuses to install any update over an existing one.
+
 ## Settings
 
 Themes (the desktop app's 15 and the Ember default), phone/dark/light mode, pure black, accent colour,

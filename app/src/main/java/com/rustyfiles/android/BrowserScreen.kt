@@ -291,6 +291,8 @@ fun BrowserScreen(vm: BrowserViewModel = viewModel()) {
 
     if (options) ViewOptionsSheet(pane) { options = false }
 
+    UpdateDialog(vm)
+
     // an encrypted archive being extracted
     vm.extractAsk?.let { a ->
         TextDialog(

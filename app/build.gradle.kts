@@ -16,15 +16,45 @@ android {
         versionName = System.getenv("VERSION_NAME") ?: "0.1.0"
     }
 
+    // A real release key, read from environment variables (CI) or from a local
+    // keystore.properties (your machine) so release builds are always signed the
+    // same way. Without this, every CI run would sign with a fresh debug key and
+    // installing an update over an older one would fail with "App not installed".
+    // Falls back to the debug key only when neither is present, so the project
+    // still builds out of the box — but such a build can never receive an update
+    // signed with the real key, and the self-updater will refuse to install over it.
+    val keystoreProps = java.util.Properties().apply {
+        val f = rootProject.file("keystore.properties")
+        if (f.exists()) f.inputStream().use { load(it) }
+    }
+    fun secret(propKey: String, envKey: String): String? =
+        keystoreProps.getProperty(propKey) ?: System.getenv(envKey)?.takeIf { it.isNotBlank() }
+
+    val storeFilePath = secret("storeFile", "RELEASE_KEYSTORE_PATH")
+    val hasReleaseKey = storeFilePath != null && rootProject.file(storeFilePath).exists()
+
+    signingConfigs {
+        if (hasReleaseKey) {
+            create("release") {
+                storeFile = rootProject.file(storeFilePath!!)
+                storePassword = secret("storePassword", "RELEASE_KEYSTORE_PASSWORD")
+                keyAlias = secret("keyAlias", "RELEASE_KEY_ALIAS")
+                keyPassword = secret("keyPassword", "RELEASE_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
             // smaller code and faster start-up on slow phones
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Signed with the debug key so the release APK installs when sideloaded.
-            // Put your own keystore here for anything you publish.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (hasReleaseKey) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
+            buildConfigField("boolean", "STABLE_SIGNING", hasReleaseKey.toString())
+        }
+        debug {
+            buildConfigField("boolean", "STABLE_SIGNING", "false")
         }
     }
 
@@ -33,7 +63,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
 
     // one APK per processor, so a phone downloads only its own (most slow phones are armeabi-v7a
     // or arm64-v8a), and a universal one that installs anywhere

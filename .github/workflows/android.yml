@@ -69,11 +69,31 @@ jobs:
         with:
           gradle-version: "8.10.2"
 
+      - name: Decode the release signing key
+        # secrets cannot be tested in an "if", so they are passed in as variables and tested there
+        env:
+          KS_B64: ${{ secrets.RELEASE_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > release.jks
+            printf 'storeFile=release.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' "$KS_PASS" "$KS_ALIAS" "$KEY_PASS" > keystore.properties
+            echo "Signing with the release key"
+          else
+            echo "No release key set: the release APKs will be signed with the debug key"
+          fi
+
       - name: Build the APKs
         env:
           VERSION_CODE: ${{ github.run_number }}
-          VERSION_NAME: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('0.1.{0}', github.run_number) }}
+          VERSION_NAME: ${{ (startsWith(github.ref, 'refs/tags/v') && github.ref_name) || github.event.inputs.release_tag || format('0.1.{0}', github.run_number) }}
         run: ./gradlew --no-daemon assembleDebug assembleRelease
+
+      - name: Forget the release signing key
+        if: always()
+        run: rm -f release.jks keystore.properties
 
       - name: Collect
         run: |

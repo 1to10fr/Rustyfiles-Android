@@ -164,6 +164,25 @@ fun SettingsScreen(vm: BrowserViewModel, onClose: () -> Unit) {
                 }
             }
             item {
+                Group("Updates") {
+                    val version = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "" }
+                    Toggle("Check for updates automatically", "Once a day at most, when the app opens", Look.autoUpdateCheck) { Look.setAutoUpdateCheck(it) }
+                    Button(
+                        onClick = { vm.checkForUpdates(manual = true) },
+                        colors = ButtonDefaults.buttonColors(containerColor = c.card, contentColor = c.text),
+                        border = BorderStroke(1.dp, c.border),
+                    ) { Text("Check now (installed: $version)") }
+                    if (!UpdateChecker.checkedBuildHasStableSigning) {
+                        Text(
+                            "This build has no release signing key, so it cannot install an update over itself " +
+                                "(see keystore.properties / scripts/make-release-key.sh). It can still tell you " +
+                                "one is out.",
+                            color = c.danger, style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            }
+            item {
                 Group("About") {
                     val version = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "" }
                     Text("rustyfiles for Android $version", color = c.text, style = MaterialTheme.typography.titleSmall)
