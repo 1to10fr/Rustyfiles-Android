@@ -66,6 +66,12 @@ object Look {
     @JvmName("applyViewerForMedia") fun setViewerForMedia(b: Boolean) { viewerForMedia = b; edit { putBoolean("look_viewer", b) } }
     @JvmName("applyConfirmDelete") fun setConfirmDelete(b: Boolean) { confirmDelete = b; edit { putBoolean("look_confirm", b) } }
     @JvmName("applyPickerStart") fun setPickerStart(v: Int) { pickerStart = v; edit { putInt("look_picker", v) } }
+    @JvmName("applyAutoUpdateCheck") fun setAutoUpdateCheck(b: Boolean) { autoUpdateCheck = b; edit { putBoolean("update_auto", b) } }
+    @JvmName("applySkippedVersion") fun setSkippedVersion(v: String?) { skippedVersion = v; edit { if (v == null) remove("update_skip") else putString("update_skip", v) } }
+
+    /** True when the last look for an update was a day ago or more (a little under, so a daily open never just misses). */
+    fun dueForUpdateCheck(): Boolean = System.currentTimeMillis() - lastUpdateCheckMs > 20L * 60 * 60 * 1000
+    fun markUpdateChecked() { lastUpdateCheckMs = System.currentTimeMillis(); edit { putLong("update_last_check", lastUpdateCheckMs) } }
 
     /** Where the tabs were when the app was left, so a phone that closed it in the background can reopen them. */
     fun saveTabs(dirs: List<String>, current: Int) = edit { putString("tabs", dirs.joinToString("\n")); putInt("tab_current", current) }
